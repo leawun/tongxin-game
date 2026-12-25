@@ -1,0 +1,26 @@
+{
+  "rules": {
+    "meta": {
+      ".read": true,
+      "$id": {
+        ".write": "!data.exists() && newData.exists() && newData.parent().parent().child('data').child($id).exists()",
+        ".validate": "newData.hasChildren(['name','n','at'])",
+        "name": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 40" },
+        "n": { ".validate": "newData.isNumber()" },
+        "at": { ".validate": "newData.val() === now" },
+        "$other": { ".validate": false }
+      }
+    },
+    "data": {
+      "$id": {
+        ".read": true,
+        ".write": "!data.exists() && newData.exists() && newData.parent().parent().child('meta').child($id).exists()",
+        ".validate": "newData.hasChildren(['salt','iv','data'])",
+        "salt": { ".validate": "newData.isString() && newData.val().length < 64" },
+        "iv": { ".validate": "newData.isString() && newData.val().length < 64" },
+        "data": { ".validate": "newData.isString() && newData.val().length < 9000000" },
+        "$other": { ".validate": false }
+      }
+    }
+  }
+}

@@ -109,8 +109,9 @@ function votingOpen(){return S.open&&S.deadline&&Date.now()<S.deadline+300;}
 function openVoting(){S.open=true;S.deadline=0;S.key=S.qi+"-"+S.round+"-"+Date.now();votes={};S.counts=[0,0,0,0];S.manual=false;}
 
 /* ---------- 題目版本：內容以密碼加密後存放；版本名稱、題數、時間不加密，供列表顯示 ---------- */
+var CLOUD=window.TONGXIN_CLOUD||""; /* Firebase 資料庫網址，結尾不加斜線；空白＝只存在這台裝置 */
 var ITER=600000;
-var verStore={ /* 存放位置只由這裡決定：目前是這台電腦的瀏覽器（IndexedDB） */
+var localStore={ /* 這台裝置的瀏覽器（IndexedDB） */
   run:function(mode,fn){return new Promise(function(ok,no){var r=indexedDB.open("tongxin-game-versions",1);
     r.onupgradeneeded=function(){r.result.createObjectStore("v",{keyPath:"name"});};r.onerror=function(){no(r.error)};
     r.onsuccess=function(){var db=r.result,tx=db.transaction("v",mode),q=fn(tx.objectStore("v"));
@@ -118,6 +119,26 @@ var verStore={ /* 存放位置只由這裡決定：目前是這台電腦的瀏�
   list:function(){return this.run("readonly",function(s){return s.getAll()}).then(function(a){return a.sort(function(x,y){return y.at-x.at})});},
   get:function(name){return this.run("readonly",function(s){return s.get(name)});},
   put:function(rec){return this.run("readwrite",function(s){return s.put(rec)});}
+};
+function b64(u){u=new Uint8Array(u);var s="";for(var i=0;i<u.length;i+=32768)s+=String.fromCharCode.apply(null,u.subarray(i,i+32768));return btoa(s);}
+function unb64(t){return Uint8Array.from(atob(t),function(c){return c.charCodeAt(0)});}
+function cloudReq(path,opt){return fetch(CLOUD+path,opt).then(function(r){if(!r.ok)throw new Error("cloud "+r.status);return r.json();});}
+/* 雲端（Firebase Realtime Database）：只能新增，不能改或刪（見 database.rules.json）。同名版本以最新一筆為準 */
+var cloudStore={
+  list:function(){return cloudReq("/meta.json",{cache:"no-store"}).then(function(m){var by={};Object.keys(m||{}).forEach(function(id){var r=m[id];r.id=id;var k="$"+r.name;if(!by[k]||r.at>by[k].at)by[k]=r;});
+    return Object.keys(by).map(function(k){return by[k]}).sort(function(x,y){return y.at-x.at});});},
+  open:function(r){return cloudReq("/data/"+r.id+".json").then(function(d){if(!d)throw new Error("missing");return {name:r.name,salt:unb64(d.salt),iv:unb64(d.iv),data:unb64(d.data)};});},
+  put:function(r){var id=Array.from(crypto.getRandomValues(new Uint8Array(12)),function(b){return b.toString(16).padStart(2,"0")}).join(""),u={};
+    u["meta/"+id]={name:r.name,n:r.n,at:{".sv":"timestamp"}};u["data/"+id]={salt:b64(r.salt),iv:b64(r.iv),data:b64(r.data)};
+    return cloudReq("/.json",{method:"PATCH",body:JSON.stringify(u)});}
+};
+var verStore={
+  list:function(){var loc=localStore.list();if(!CLOUD)return loc;
+    return Promise.all([cloudStore.list(),loc.catch(function(){return []})]).then(function(a){var names=a[0].map(function(r){return r.name});
+      return a[0].concat(a[1].filter(function(r){return names.indexOf(r.name)<0}).map(function(r){r.here=true;return r;}));});},
+  open:function(r){return r.id?cloudStore.open(r):Promise.resolve(r);},
+  get:function(name){var me=this;return this.list().then(function(a){var r=a.filter(function(x){return x.name===name})[0];return r?me.open(r):null;});},
+  put:function(rec){return CLOUD?cloudStore.put(rec):localStore.put(rec);}
 };
 function verKey(pw,salt){return crypto.subtle.importKey("raw",new TextEncoder().encode(pw),"PBKDF2",false,["deriveKey"]).then(function(k){
   return crypto.subtle.deriveKey({name:"PBKDF2",hash:"SHA-256",salt:salt,iterations:ITER},k,{name:"AES-GCM",length:256},false,["encrypt","decrypt"]);});}
@@ -130,7 +151,7 @@ function pwField(id,auto){var i=el("input",{type:"password",id:id,autocomplete:a
   return {input:i,node:el("div",{class:"pwf"},[el("label",{for:id},["密碼",i]),el("label",{class:"showpw"},[c,"顯示密碼"])])};}
 function saveDialog(done){
   var name=el("input",{id:"verName",maxlength:"40",required:"",autocomplete:"off",placeholder:"例如：A 公司提案版"}),pw=pwField("verPw","new-password"),msg=el("p",{class:"note",role:"status"}),btn=el("button",{class:"primary",type:"submit",text:"儲存"});
-  var form=el("form",{class:"stack"},[el("label",{for:"verName"},["題目版本",name]),pw.node,el("p",{class:"note",text:"會儲存目前的 "+S.bank.length+" 題，包含圖片與勾選狀態。載入時需要這組密碼，忘記了無法找回。版本存在這台電腦的瀏覽器裡。"}),msg,
+  var form=el("form",{class:"stack"},[el("label",{for:"verName"},["題目版本",name]),pw.node,el("p",{class:"note",text:"會儲存目前的 "+S.bank.length+" 題，包含圖片與勾選狀態。載入時需要這組密碼，忘記了無法找回。"+(CLOUD?"存好後，任何電腦或手機都能載入。":"版本存在這台電腦的瀏覽器裡。")}),msg,
     el("div",{class:"row"},[btn,el("button",{type:"button",onclick:function(){d.close()},text:"取消"})])]);
   var d=modal("儲存題目",[form]);
   form.addEventListener("submit",function(e){e.preventDefault();var n=name.value.trim(),p=pw.input.value;if(!n){msg.textContent="請輸入題目版本。";name.focus();return;}
@@ -139,23 +160,23 @@ function saveDialog(done){
         if(!b){msg.textContent="已經有「"+n+"」這個版本，而且密碼不同。請換一個版本名稱，或輸入原本的密碼來更新它。";return false;}
         if(!window.confirm("已經有「"+n+"」這個版本，要用目前的題目覆蓋嗎？")){msg.textContent="";return false;}return true;});})
       .then(function(go){if(!go)return;return lockBank(n,p).then(function(r){return verStore.put(r)}).then(function(){d.close();done("已儲存「"+n+"」。");});})
-      .catch(function(){msg.textContent="儲存失敗，瀏覽器可能空間不足或不允許儲存。";}).then(function(){btn.disabled=false;});});
+      .catch(function(){msg.textContent=CLOUD?"儲存失敗，請確認網路連線後再試一次。":"儲存失敗，瀏覽器可能空間不足或不允許儲存。";}).then(function(){btn.disabled=false;});});
 }
 function loadDialog(done){
   var box=el("div",{class:"stack"},[el("p",{class:"note",text:"讀取中…"})]),d=modal("載入題目",[box]);
   function closeBtn(t){return el("button",{type:"button",onclick:function(){d.close()},text:t});}
   function list(){verStore.list().then(function(a){
-    box.replaceChildren(a.length?el("div",{class:"verlist"},a.map(function(r){return el("button",{type:"button",class:"ver",onclick:function(){ask(r)}},[el("span",{text:r.name}),el("span",{class:"note",text:r.n+" 題．"+new Date(r.at).toLocaleString("zh-TW",{dateStyle:"medium",timeStyle:"short"})})]);})):
+    box.replaceChildren(a.length?el("div",{class:"verlist"},a.map(function(r){return el("button",{type:"button",class:"ver",onclick:function(){ask(r)}},[el("span",{text:r.name}),el("span",{class:"note",text:r.n+" 題．"+new Date(r.at).toLocaleString("zh-TW",{dateStyle:"medium",timeStyle:"short"})+(CLOUD&&r.here?"．只在這台裝置":"")})]);})):
       el("p",{class:"lead",text:"還沒有儲存的版本。先按「儲存題目」存一個。"}),el("div",{class:"row"},[closeBtn("關閉")]));
-  }).catch(function(){box.replaceChildren(el("p",{class:"note",text:"無法讀取儲存的版本。"}),closeBtn("關閉"));});}
+  }).catch(function(){box.replaceChildren(el("p",{class:"note",text:CLOUD?"無法讀取儲存的版本，請確認網路連線。":"無法讀取儲存的版本。"}),closeBtn("關閉"));});}
   function ask(r){var pw=pwField("verPw","off"),msg=el("p",{class:"note",role:"status"}),btn=el("button",{class:"primary",type:"submit",text:"載入"});
     var form=el("form",{class:"stack"},[el("p",{class:"lead",text:r.name}),pw.node,el("p",{class:"note",text:"載入後會取代目前的題目。目前的題目還要用的話，請先按「儲存題目」。"}),msg,
       el("div",{class:"row"},[btn,el("button",{type:"button",onclick:list,text:"回到列表"})])]);
     form.addEventListener("submit",function(e){e.preventDefault();btn.disabled=true;msg.textContent="載入中…";
-      unlockBank(r,pw.input.value).then(function(b){if(!d.open||!form.isConnected)return;if(!b){msg.textContent="密碼不正確，請再試一次。";pw.input.select();return;}
+      verStore.open(r).then(function(x){return unlockBank(x,pw.input.value)}).then(function(b){if(!d.open||!form.isConnected)return;if(!b){msg.textContent="密碼不正確，請再試一次。";pw.input.select();return;}
         var old=S.bank;S.bank=b;if(!saveBank()){S.bank=old;msg.textContent="瀏覽器空間不足，無法載入這個版本。";return;}
         d.close();done("已載入「"+r.name+"」，可以開始遊戲。");})
-        .catch(function(){msg.textContent="載入失敗，請再試一次。";}).then(function(){btn.disabled=false;});});
+        .catch(function(){msg.textContent="載入失敗，請確認網路連線後再試一次。";}).then(function(){btn.disabled=false;});});
     box.replaceChildren(form);pw.input.focus();}
   list();
 }
