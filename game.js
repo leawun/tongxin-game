@@ -19,7 +19,7 @@ function el(tag,attrs,kids){var n=document.createElement(tag);attrs=attrs||{};
   for(var k in attrs){if(k==="text")n.textContent=attrs[k];else if(k.slice(0,2)==="on")n.addEventListener(k.slice(2),attrs[k]);else n.setAttribute(k,attrs[k]);}
   (kids||[]).forEach(function(c){if(c!=null&&c!==false)n.appendChild(typeof c==="string"?document.createTextNode(c):c)});return n;}
 function fmt(s){s=Math.max(0,Math.ceil(s));return Math.floor(s/60)+":"+String(s%60).padStart(2,"0")}
-var logo=el("img",{class:"logo",src:"logo.png",alt:"力新企業管理顧問",width:"720",height:"138"});
+var logo=el("img",{class:"logo",src:"logo-white.png",alt:"力新企業管理顧問",width:"720",height:"138"});
 function header(step){return el("div",{class:"top"},[el("div",{class:"brand"},[el("span",{class:"rings"}),"同心指數"]),step?el("span",{class:"step",text:step}):null,logo]);}
 var ac=null;
 function tone(freqs,dur){try{if(!ac){var C=window.AudioContext||window.webkitAudioContext;if(!C)return;ac=new C();}
