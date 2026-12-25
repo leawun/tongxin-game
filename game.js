@@ -109,7 +109,7 @@ function votingOpen(){return S.open&&S.deadline&&Date.now()<S.deadline+300;}
 function openVoting(){S.open=true;S.deadline=0;S.key=S.qi+"-"+S.round+"-"+Date.now();votes={};S.counts=[0,0,0,0];S.manual=false;}
 
 /* ---------- 題目版本：內容以密碼加密後存放；版本名稱、題數、時間不加密，供列表顯示 ---------- */
-var CLOUD=window.TONGXIN_CLOUD||""; /* Firebase 資料庫網址，結尾不加斜線；空白＝只存在這台裝置 */
+var CLOUD=window.TONGXIN_CLOUD!=null?window.TONGXIN_CLOUD:"https://tongxin-game-default-rtdb.asia-southeast1.firebasedatabase.app"; /* Firebase 資料庫網址，結尾不加斜線；空白＝只存在這台裝置 */
 var ITER=600000;
 var localStore={ /* 這台裝置的瀏覽器（IndexedDB） */
   run:function(mode,fn){return new Promise(function(ok,no){var r=indexedDB.open("tongxin-game-versions",1);
@@ -166,7 +166,11 @@ function loadDialog(done){
   var box=el("div",{class:"stack"},[el("p",{class:"note",text:"讀取中…"})]),d=modal("載入題目",[box]);
   function closeBtn(t){return el("button",{type:"button",onclick:function(){d.close()},text:t});}
   function list(){verStore.list().then(function(a){
-    box.replaceChildren(a.length?el("div",{class:"verlist"},a.map(function(r){return el("button",{type:"button",class:"ver",onclick:function(){ask(r)}},[el("span",{text:r.name}),el("span",{class:"note",text:r.n+" 題．"+new Date(r.at).toLocaleString("zh-TW",{dateStyle:"medium",timeStyle:"short"})+(CLOUD&&r.here?"．只在這台裝置":"")})]);})):
+    box.replaceChildren(a.length?el("div",{class:"verlist"},a.map(function(r){var b=el("button",{type:"button",class:"ver",onclick:function(){ask(r)}},[el("span",{text:r.name}),el("span",{class:"note",text:r.n+" 題．"+new Date(r.at).toLocaleString("zh-TW",{dateStyle:"medium",timeStyle:"short"})+(CLOUD&&r.here?"．只在這台裝置":"")})]);
+      if(!(CLOUD&&r.here))return b;
+      /* 內容早已加密，原樣上傳即可，不需要密碼；本機那份保留 */
+      var up=el("button",{type:"button",class:"up",onclick:function(){up.disabled=true;up.textContent="上傳中…";cloudStore.put(r).then(list,function(){up.disabled=false;up.textContent="上傳失敗，再試一次";});},text:"傳到雲端，讓其他裝置也能載入"});
+      return el("div",{class:"vergrp"},[b,up]);})):
       el("p",{class:"lead",text:"還沒有儲存的版本。先按「儲存題目」存一個。"}),el("div",{class:"row"},[closeBtn("關閉")]));
   }).catch(function(){box.replaceChildren(el("p",{class:"note",text:CLOUD?"無法讀取儲存的版本，請確認網路連線。":"無法讀取儲存的版本。"}),closeBtn("關閉"));});}
   function ask(r){var pw=pwField("verPw","off"),msg=el("p",{class:"note",role:"status"}),btn=el("button",{class:"primary",type:"submit",text:"載入"});
